@@ -71,6 +71,7 @@ public partial class MainWindow:Window
         Changes.Visibility=selectedPage==RulesNav && dirty?Visibility.Visible:Visibility.Collapsed;
         ServiceAction.Content=!installed?"Установить службу":running?"Остановить":"Запустить";
         ServiceAction.IsEnabled=!busy && (!installed || Host.Compatible && (running || !dirty && s=="Остановлена"));
+        RulesPage.IsEnabled=!installed || Host.Compatible;
         SaveButton.IsEnabled=!busy && dirty && (!installed || Host.Compatible);
         SaveButton.Content=installed?"Применить":"Сохранить профиль";
         Notice.Text="Есть несохранённые изменения.";

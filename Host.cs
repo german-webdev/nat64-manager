@@ -219,6 +219,7 @@ internal static class Host
             ServiceBase.Run(new ManagerService());return 0;
         }
         if(args is ["--self-test"])return Tests.Run();
+        if(args is ["--check-manager-release"])return AppUpdate.TestRelease();
         if(args is ["--check-release"])return CoreUpdate.TestRelease();
         try{
             if(args is ["--admin",var action,var data]){Admin(action,data);return 0;}

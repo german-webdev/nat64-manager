@@ -6,6 +6,13 @@ using System.Text.Json;
 namespace NAT64Manager;
 internal static class UpgradeTests
 {
+    static void RemoveTestFolder(string path){
+        // Virus scanners can keep freshly deleted files pending for a short time.
+        for(int i=0;;i++){
+            try{Directory.Delete(path);return;}
+            catch(IOException e)when(i<10 && (e.HResult & 65535) is 32 or 145){Thread.Sleep(120);}
+        }
+    }
     internal static void Run(Action<bool,string> expect){
         expect(MainWindow.Plan(true,true,false,true)=="manager","New UI first, resume components after relaunch");
         expect(MainWindow.Plan(false,true,false,true)=="both","Joint upgrade with one elevation");
@@ -105,8 +112,10 @@ internal static class UpgradeTests
             }finally{
                 foreach(var d in new[]{appFolder,target,previous}){
                     if(!Directory.Exists(d))continue;
-                    foreach(var component in AppUpdate.Files)File.Delete(Path.Combine(d,component));
-                    Directory.Delete(d);
+                    foreach(var component in AppUpdate.Files){
+                        Engine.WithSharingRetry(()=>{File.Delete(Path.Combine(d,component));File.Delete(Path.Combine(d,component+".new"));return true;});
+                    }
+                    RemoveTestFolder(d);
                 }
             }
             var other=Targets.Config([new Destination("1.1.1.1","Example.exe",false)],true,50555);
@@ -114,7 +123,7 @@ internal static class UpgradeTests
             expect(custom.GetProperty("process_name")[0].GetString()=="Example.exe" &&
                 custom.GetProperty("network").GetArrayLength()==2,"Non-Discord app constrained to TCP and UDP");
         }finally{
-            File.Delete(path);File.Delete(Path.Combine(dir,"sing-box.exe"));Directory.Delete(dir);
+            File.Delete(path);File.Delete(Path.Combine(dir,"sing-box.exe"));RemoveTestFolder(dir);
         }
     }
 }

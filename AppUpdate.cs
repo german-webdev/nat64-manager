@@ -28,19 +28,36 @@ internal static class AppUpdate
             throw new InvalidDataException("Версия программы не соответствует тегу.");
     }
     static bool Elevated=>new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
+    internal static async Task ValidatePackage(Release release,string stage){
+        var data=await CoreUpdate.Download(release).ConfigureAwait(false);
+        Unpack(release,data,stage);
+        using var check=Process.Start(new ProcessStartInfo(Path.Combine(stage,Files[0]),"--ui-check"){
+            UseShellExecute=false,WorkingDirectory=stage})!;
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        await check.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+        if(check.ExitCode!=0)throw new InvalidOperationException("Не прошла проверка интерфейса новой версии.");
+    }
+    internal static int TestRelease(){
+        string stage=Directory.CreateTempSubdirectory("ManagerPackage-").FullName;
+        string log=Path.Combine(AppContext.BaseDirectory,"manager-check.log");
+        try{
+            var release=CoreUpdate.Latest(true).GetAwaiter().GetResult();
+            ValidatePackage(release,stage).GetAwaiter().GetResult();
+            File.WriteAllText(log,$"PASS {release.Version} archive={release.Digest}");return 0;
+        }catch(Exception e){File.WriteAllText(log,e.Message);return 1;}
+        finally{
+            foreach(var name in Files)File.Delete(Path.Combine(stage,name));
+            try{Directory.Delete(stage);}catch(IOException){}
+        }
+    }
     internal static async Task Prepare(Release release){
         if(Elevated || Engine.InServiceFolder)
             throw new InvalidOperationException("Для обновления откройте переносимую копию менеджера без прав администратора.");
         if(Version.Parse(release.Version)<=Version.Parse(Host.VersionLabel))throw new InvalidOperationException("Обновление уже установлено.");
         var stage=Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory,StagePrefix+Guid.NewGuid().ToString("N"))).FullName;
         try{
-            var data=await CoreUpdate.Download(release);
-            await Task.Run(()=>Unpack(release,data,stage));
+            await ValidatePackage(release,stage);
             string exe=Path.Combine(stage,Files[0]);
-            using var check=Process.Start(new ProcessStartInfo(exe,"--ui-check"){UseShellExecute=false,WorkingDirectory=stage})!;
-            using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(25));
-            await check.WaitForExitAsync(timeout.Token);
-            if(check.ExitCode!=0)throw new InvalidOperationException("Не прошла проверка интерфейса новой версии.");
             Process.Start(new ProcessStartInfo(exe,"--replace-ui "+Environment.ProcessId){UseShellExecute=false,WorkingDirectory=stage})!.Dispose();
         }catch{
             foreach(var name in Files)try{File.Delete(Path.Combine(stage,name));}catch(IOException){}
